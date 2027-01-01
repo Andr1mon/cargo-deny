@@ -51,9 +51,9 @@ pub struct DiagnosticOverrides {
 impl DiagnosticOverrides {
     #[inline]
     fn get(&self, name: &str, severity: Severity) -> Severity {
-        let code_severity = self.code_overrides.get(name).copied();
-
-        let severity = code_severity.unwrap_or(severity);
+        if let Some(&code_severity) = self.code_overrides.get(name) {
+            return code_severity;
+        }
 
         self.level_overrides
             .iter()
@@ -65,5 +65,51 @@ impl DiagnosticOverrides {
                 }
             })
             .unwrap_or(severity)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn code_override_takes_precedence_over_level_override() {
+        let mut code_overrides = std::collections::BTreeMap::new();
+        code_overrides.insert("duplicate", Severity::Warning);
+        code_overrides.insert("unmatched-skip", Severity::Warning);
+
+        let deny_warnings = DiagnosticOverrides {
+            code_overrides: code_overrides.clone(),
+            level_overrides: vec![(Severity::Warning, Severity::Error)],
+        };
+        assert_eq!(
+            deny_warnings.get("duplicate", Severity::Error),
+            Severity::Warning
+        );
+        assert_eq!(
+            deny_warnings.get("unmatched-skip", Severity::Warning),
+            Severity::Warning
+        );
+        assert_eq!(
+            deny_warnings.get("other-warning", Severity::Warning),
+            Severity::Error
+        );
+        assert_eq!(
+            deny_warnings.get("other-note", Severity::Note),
+            Severity::Note
+        );
+
+        let allow_warnings = DiagnosticOverrides {
+            code_overrides,
+            level_overrides: vec![(Severity::Warning, Severity::Note)],
+        };
+        assert_eq!(
+            allow_warnings.get("duplicate", Severity::Error),
+            Severity::Warning
+        );
+        assert_eq!(
+            allow_warnings.get("other-warning", Severity::Warning),
+            Severity::Note
+        );
     }
 }
